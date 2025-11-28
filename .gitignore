@@ -15,8 +15,7 @@ __pycache__/
 .vscode/
 *.swp
 
-# Output files
-*.csv
+
 
 # Project docs (local only)
 CLAUDE.md
