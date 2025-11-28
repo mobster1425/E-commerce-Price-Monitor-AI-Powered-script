@@ -12,6 +12,7 @@ from dataclasses import dataclass, asdict
 from typing import Optional
 
 from playwright.sync_api import sync_playwright, Page, Browser
+from colorama import Fore, Style
 
 from config import SCRAPER_TIMEOUT, HEADLESS_MODE, DATA_DIR
 
@@ -167,7 +168,7 @@ class EbayScraper:
             encoded_query = urllib.parse.quote(query)
             search_url = self.EBAY_SEARCH_URL.format(query=encoded_query)
 
-            print(f"    Searching eBay: {query[:50]}...")
+            print(Fore.CYAN + f"    Searching eBay for: " + Fore.WHITE + query)
             page.goto(search_url, timeout=SCRAPER_TIMEOUT, wait_until="domcontentloaded")
 
             # Wait for search results container
@@ -187,22 +188,6 @@ class EbayScraper:
 
             # Wait after scrolling
             page.wait_for_timeout(3000)
-
-            # Debug: Check what elements exist on page
-            debug_info = page.evaluate("""
-                () => {
-                    const sItems = document.querySelectorAll('.s-item');
-                    const srpResults = document.querySelectorAll('.srp-results');
-                    const allItems = document.querySelectorAll('[class*="s-item"]');
-                    return {
-                        sItemCount: sItems.length,
-                        srpResultsCount: srpResults.length,
-                        allItemsCount: allItems.length,
-                        bodyText: document.body.innerText.substring(0, 300)
-                    };
-                }
-            """)
-            print(f"      Debug: .s-item={debug_info['sItemCount']}, .srp-results={debug_info['srpResultsCount']}, all={debug_info['allItemsCount']}")
 
             # Use JavaScript to extract product data directly
             items_data = page.evaluate("""
@@ -247,8 +232,6 @@ class EbayScraper:
                 }
             """)
 
-            print(f"      Found {len(items_data)} items via JS")
-
             # Convert to Product objects
             for item_data in items_data[:max_results]:
                 try:
@@ -265,10 +248,16 @@ class EbayScraper:
                 except Exception as e:
                     continue
 
-            print(f"      Extracted {len(products)} products")
+            print(Fore.GREEN + Style.BRIGHT + f"    Found {len(products)} matching products on eBay:" + Style.RESET_ALL)
+            print()
+            for idx, prod in enumerate(products, 1):
+                print(Fore.WHITE + f"      [{idx}] " + Fore.CYAN + prod.title)
+                print(Fore.WHITE + f"          Price: " + Fore.YELLOW + Style.BRIGHT + f"${prod.price:.2f}" + Style.RESET_ALL + Fore.WHITE + f" | Condition: {prod.stock_status}")
+                print(Fore.WHITE + f"          URL: " + Fore.BLUE + prod.source_url + Style.RESET_ALL)
+                print()
 
         except Exception as e:
-            print(f"    Error searching eBay for '{query[:30]}...': {e}")
+            print(Fore.RED + f"    Error searching eBay: {e}" + Style.RESET_ALL)
 
         finally:
             page.close()
@@ -293,7 +282,8 @@ class EbayScraper:
         results = {}
 
         for i, target in enumerate(target_products):
-            print(f"\n  [{i + 1}/{len(target_products)}] Searching for: {target.title[:50]}...")
+            print()
+            print(Fore.YELLOW + Style.BRIGHT + f"  [{i + 1}/{len(target_products)}] " + Fore.WHITE + target.title)
 
             ebay_products = self.search_ebay(
                 query=target.title,

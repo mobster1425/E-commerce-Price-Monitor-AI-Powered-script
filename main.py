@@ -1,6 +1,6 @@
 """
 Main orchestration module for the Intelligent Price Monitor.
-New Flow: JSON Target Products → eBay Search → Matcher → Verifier → Report
+New Flow: JSON Target Products -> eBay Search -> Matcher -> Verifier -> Report
 """
 
 import os
@@ -10,6 +10,7 @@ from datetime import datetime
 from typing import Optional
 
 import pandas as pd
+from colorama import init, Fore, Back, Style
 
 from config import (
     GOOGLE_API_KEY,
@@ -27,6 +28,9 @@ from scraper import (
 )
 from matcher import get_embedding, calculate_similarity
 from visual_verifier import verify_images
+
+# Initialize colorama for cross-platform color support
+init(autoreset=True)
 
 
 @dataclass
@@ -48,24 +52,100 @@ class PriceIntelligence:
     is_undercut: bool
 
 
-def print_header(text: str) -> None:
-    """Print a formatted header."""
-    print("\n" + "=" * 70)
-    print(f" {text}")
-    print("=" * 70)
+# ============================================================================
+# COLORFUL PRINT FUNCTIONS
+# ============================================================================
+
+def print_banner() -> None:
+    """Print the application banner."""
+    print()
+    print(Fore.CYAN + Style.BRIGHT + "=" * 80)
+    print(Fore.CYAN + Style.BRIGHT + "   " + Back.BLUE + Fore.WHITE + " INTELLIGENT E-COMMERCE PRICE MONITOR " + Style.RESET_ALL)
+    print(Fore.CYAN + Style.BRIGHT + "   Powered by Google Gemini AI + eBay Search")
+    print(Fore.CYAN + Style.BRIGHT + "=" * 80)
 
 
-def print_subheader(text: str) -> None:
-    """Print a formatted subheader."""
-    print("\n" + "-" * 50)
-    print(f" {text}")
-    print("-" * 50)
+def print_phase_header(phase_num: int, title: str) -> None:
+    """Print a colorful phase header."""
+    print()
+    print(Fore.YELLOW + Style.BRIGHT + "=" * 80)
+    print(Fore.YELLOW + Style.BRIGHT + f"  PHASE {phase_num}: {title}")
+    print(Fore.YELLOW + Style.BRIGHT + "=" * 80)
+
+
+def print_product_header(index: int, total: int, title: str) -> None:
+    """Print a colorful product header."""
+    print()
+    print(Fore.MAGENTA + Style.BRIGHT + "-" * 80)
+    print(Fore.MAGENTA + Style.BRIGHT + f"  TARGET {index}/{total}")
+    print(Fore.WHITE + Style.BRIGHT + f"  {title}")
+    print(Fore.MAGENTA + Style.BRIGHT + "-" * 80)
+
+
+def print_success(message: str) -> None:
+    """Print a success message in green."""
+    print(Fore.GREEN + Style.BRIGHT + f"  {message}")
+
+
+def print_info(message: str) -> None:
+    """Print an info message in cyan."""
+    print(Fore.CYAN + f"  {message}")
+
+
+def print_warning(message: str) -> None:
+    """Print a warning message in yellow."""
+    print(Fore.YELLOW + f"  {message}")
+
+
+def print_error(message: str) -> None:
+    """Print an error message in red."""
+    print(Fore.RED + Style.BRIGHT + f"  {message}")
 
 
 def print_alert(message: str) -> None:
-    """Print an alert message."""
-    print(f"\n  >>> {message}")
+    """Print a prominent alert."""
+    print()
+    print(Fore.RED + Style.BRIGHT + Back.WHITE + f"  >>> {message} <<<  " + Style.RESET_ALL)
+    print()
 
+
+def print_undercut_alert(price_diff: float, confirmed: bool) -> None:
+    """Print a prominent undercut alert."""
+    print()
+    if confirmed:
+        print(Fore.WHITE + Back.RED + Style.BRIGHT + f"  !!! CONFIRMED UNDERCUT: eBay is ${price_diff:.2f} CHEAPER !!!  " + Style.RESET_ALL)
+    else:
+        print(Fore.BLACK + Back.YELLOW + Style.BRIGHT + f"  >>> POTENTIAL UNDERCUT: eBay is ${price_diff:.2f} cheaper <<<  " + Style.RESET_ALL)
+    print()
+
+
+def print_section(title: str) -> None:
+    """Print a section title."""
+    print()
+    print(Fore.BLUE + Style.BRIGHT + f"  [{title}]")
+
+
+def print_match_result(index: int, title: str, score: float) -> None:
+    """Print a match result with color based on score."""
+    if score >= 0.95:
+        color = Fore.GREEN + Style.BRIGHT
+        indicator = "EXCELLENT"
+    elif score >= 0.90:
+        color = Fore.GREEN
+        indicator = "GOOD"
+    elif score >= 0.85:
+        color = Fore.YELLOW
+        indicator = "FAIR"
+    else:
+        color = Fore.RED
+        indicator = "LOW"
+
+    print(color + f"      [{index}] {score:.1%} ({indicator}) - {title}")
+
+
+# ============================================================================
+# CORE PIPELINE FUNCTIONS
+# ============================================================================
 
 def find_best_match(
     target: Product,
@@ -83,16 +163,18 @@ def find_best_match(
     Returns:
         Tuple of (best_competitor, similarity_score) or None
     """
-    print(f"\n    Generating embedding for target...")
+    print_info("Generating embedding for target product...")
     target_embedding = get_embedding(target.title)
     if target_embedding is None:
-        print("    Failed to generate target embedding")
+        print_error("Failed to generate target embedding")
         return None
 
     best_match = None
     best_score = 0.0
 
-    print(f"    Comparing with {len(competitors)} eBay results...")
+    print_info(f"Comparing against {len(competitors)} eBay listings...")
+    print()
+
     for i, competitor in enumerate(competitors):
         # Rate limiting
         if i > 0:
@@ -100,10 +182,11 @@ def find_best_match(
 
         comp_embedding = get_embedding(competitor.title)
         if comp_embedding is None:
+            print_warning(f"      [{i+1}] Failed to embed: {competitor.title}")
             continue
 
         similarity = calculate_similarity(target_embedding, comp_embedding)
-        print(f"      [{i+1}] {competitor.title[:40]}... = {similarity:.1%}")
+        print_match_result(i+1, competitor.title, similarity)
 
         if similarity >= threshold and similarity > best_score:
             best_score = similarity
@@ -139,64 +222,82 @@ def run_pipeline(
     results: list[PriceIntelligence] = []
 
     # Phase 1: Search eBay for each target product
-    print_header("PHASE 1: eBay Search")
+    print_phase_header(1, "eBay COMPETITOR SEARCH")
 
-    print(f"\nSearching eBay for {len(target_products)} target products...")
-    print(f"Getting top {max_ebay_results} results per product...")
+    print_info(f"Searching eBay for {len(target_products)} target products")
+    print_info(f"Fetching top {max_ebay_results} results per product")
+    print()
 
     ebay_results = search_ebay_for_products(target_products, max_ebay_results)
 
     # Phase 2 & 3: Semantic Matching + Visual Verification per product
-    print_header("PHASE 2 & 3: Semantic Matching + Visual Verification")
+    print_phase_header(2, "SEMANTIC MATCHING (Gemini Embeddings)")
+    print_info("Using Google Gemini AI to find semantically similar products")
+    print_info(f"Similarity threshold: {SIMILARITY_THRESHOLD:.0%}")
 
     for i, target in enumerate(target_products):
-        print_subheader(f"Target {i+1}/{len(target_products)}: {target.title[:50]}...")
-        print(f"  Target Price: ${target.price:.2f}")
+        print_product_header(i+1, len(target_products), target.title)
+
+        print(Fore.WHITE + f"  Your Store Price: " + Fore.GREEN + Style.BRIGHT + f"${target.price:.2f}")
+        print(Fore.WHITE + f"  Stock Status: {target.stock_status}")
+        print(Fore.WHITE + f"  Image URL: {target.image_url}")
 
         # Get eBay results for this target
         competitors = ebay_results.get(target.title, [])
         if not competitors:
-            print("  No eBay results found. Skipping...")
+            print_warning("No eBay results found for this product. Skipping...")
             continue
 
         # Find best semantic match
-        print("\n  [Semantic Matching]")
+        print_section("SEMANTIC MATCHING")
         match_result = find_best_match(target, competitors, SIMILARITY_THRESHOLD)
 
         if not match_result:
-            print("  No match above threshold. Skipping...")
+            print_warning(f"No match found above {SIMILARITY_THRESHOLD:.0%} threshold. Skipping...")
             continue
 
         best_competitor, similarity_score = match_result
-        print(f"\n  BEST MATCH: {best_competitor.title[:50]}...")
-        print(f"  Similarity: {similarity_score:.1%}")
-        print(f"  eBay Price: ${best_competitor.price:.2f}")
+
+        print()
+        print(Fore.GREEN + Style.BRIGHT + "  " + "=" * 60)
+        print(Fore.GREEN + Style.BRIGHT + f"  BEST MATCH FOUND!")
+        print(Fore.GREEN + Style.BRIGHT + "  " + "=" * 60)
+        print(Fore.WHITE + f"  Product: {best_competitor.title}")
+        print(Fore.WHITE + f"  eBay Price: " + Fore.YELLOW + Style.BRIGHT + f"${best_competitor.price:.2f}")
+        print(Fore.WHITE + f"  Similarity Score: " + Fore.CYAN + Style.BRIGHT + f"{similarity_score:.1%}")
+        print(Fore.WHITE + f"  Condition: {best_competitor.stock_status}")
+        print(Fore.WHITE + f"  eBay URL: {best_competitor.source_url}")
 
         # Visual verification
-        print("\n  [Visual Verification]")
+        print_section("VISUAL VERIFICATION (Gemini Vision AI)")
         visual_match = False
         visual_explanation = "Skipped"
 
         if skip_visual_verification:
-            print("  Skipped (placeholder images)")
+            print_warning("Visual verification skipped (disabled)")
             visual_match = True
             visual_explanation = "Visual verification skipped"
         elif not target.image_url or not best_competitor.image_url:
-            print("  Skipped (missing image URLs)")
+            print_warning("Visual verification skipped (missing image URLs)")
             visual_match = True
             visual_explanation = "No images available"
         else:
-            print(f"  Comparing images...")
-            print(f"    Target:     {target.image_url[:50]}...")
-            print(f"    Competitor: {best_competitor.image_url[:50]}...")
+            print_info("Comparing product images using AI vision analysis...")
+            print(Fore.WHITE + f"  Target Image:     {target.image_url}")
+            print(Fore.WHITE + f"  Competitor Image: {best_competitor.image_url}")
+            print()
 
             visual_match, visual_explanation = verify_images(
                 target.image_url,
                 best_competitor.image_url
             )
-            status = "MATCH" if visual_match else "NO MATCH"
-            print(f"  Result: {status}")
-            print(f"  Explanation: {visual_explanation[:100]}...")
+
+            if visual_match:
+                print(Fore.GREEN + Style.BRIGHT + f"  Visual Result: MATCH CONFIRMED")
+                print(Fore.GREEN + f"  AI Analysis: {visual_explanation}")
+            else:
+                print(Fore.RED + Style.BRIGHT + f"  Visual Result: NO MATCH")
+                print(Fore.RED + f"  AI Analysis: {visual_explanation}")
 
         # Calculate price difference
         price_diff = target.price - best_competitor.price
@@ -223,7 +324,7 @@ def run_pipeline(
 
         # Alert for undercuts
         if is_undercut:
-            print_alert(f"UNDERCUT: eBay is ${price_diff:.2f} cheaper!")
+            print_undercut_alert(price_diff, visual_match)
 
     return results
 
@@ -234,7 +335,7 @@ def generate_report(
 ) -> None:
     """Generate CSV report from intelligence data."""
     if not intelligence:
-        print("\nNo data to generate report.")
+        print_warning("No data to generate report.")
         return
 
     data = []
@@ -255,64 +356,89 @@ def generate_report(
 
     df = pd.DataFrame(data)
     df.to_csv(output_file, index=False)
-    print(f"\nReport saved to: {output_file}")
+    print_success(f"Report saved to: {output_file}")
 
 
 def print_summary(intelligence: list[PriceIntelligence]) -> None:
     """Print summary of findings with alerts."""
-    print_header("PHASE 4: Price Intelligence Summary")
+    print_phase_header(4, "PRICE INTELLIGENCE SUMMARY")
 
     if not intelligence:
-        print("\nNo matches to report.")
+        print_warning("No matches to report.")
         return
 
     undercuts = [i for i in intelligence if i.is_undercut]
     visual_confirmed = [i for i in intelligence if i.visual_match]
+    confirmed_undercuts = [i for i in intelligence if i.is_undercut and i.visual_match]
 
-    print(f"\n  Total Products Analyzed: {len(intelligence)}")
-    print(f"  Matches Found:           {len(intelligence)}")
-    print(f"  Visually Confirmed:      {len(visual_confirmed)}")
-    print(f"  Price Undercuts:         {len(undercuts)}")
+    print()
+    print(Fore.WHITE + Style.BRIGHT + "  " + "-" * 40)
+    print(Fore.WHITE + Style.BRIGHT + "  ANALYSIS STATISTICS")
+    print(Fore.WHITE + Style.BRIGHT + "  " + "-" * 40)
+    print(Fore.CYAN + f"  Total Products Analyzed:    {len(intelligence)}")
+    print(Fore.CYAN + f"  Semantic Matches Found:     {len(intelligence)}")
+    print(Fore.GREEN + f"  Visually Confirmed:         {len(visual_confirmed)}")
+    print(Fore.YELLOW + f"  Price Undercuts Detected:   {len(undercuts)}")
+    print(Fore.RED + Style.BRIGHT + f"  Confirmed Undercuts:        {len(confirmed_undercuts)}")
+    print()
 
     if undercuts:
-        print_header("UNDERCUT ALERTS")
+        print(Fore.RED + Style.BRIGHT + "=" * 80)
+        print(Fore.RED + Style.BRIGHT + "  UNDERCUT ALERTS - ACTION REQUIRED")
+        print(Fore.RED + Style.BRIGHT + "=" * 80)
 
-        for intel in undercuts:
-            print(f"\n  Product: {intel.target_title[:60]}...")
-            print(f"  Your Price:  ${intel.target_price:.2f}")
-            print(f"  eBay Price:  ${intel.competitor_price:.2f}")
-            print(f"  Difference:  ${intel.price_difference:.2f}")
-            print(f"  Similarity:  {intel.similarity_score:.1%}")
-            print(f"  Visual:      {'Confirmed' if intel.visual_match else 'Not Confirmed'}")
-            print(f"  eBay Link:   {intel.competitor_url[:70]}...")
+        for idx, intel in enumerate(undercuts, 1):
+            print()
+            print(Fore.WHITE + Style.BRIGHT + f"  [{idx}] " + Fore.YELLOW + Style.BRIGHT + intel.target_title)
+            print(Fore.WHITE + "  " + "-" * 70)
+            print(Fore.WHITE + f"  Your Store Price:   " + Fore.GREEN + Style.BRIGHT + f"${intel.target_price:.2f}")
+            print(Fore.WHITE + f"  eBay Price:         " + Fore.RED + Style.BRIGHT + f"${intel.competitor_price:.2f}")
+            print(Fore.WHITE + f"  Price Difference:   " + Fore.RED + Style.BRIGHT + f"${intel.price_difference:.2f}")
+            print(Fore.WHITE + f"  Similarity Score:   " + Fore.CYAN + f"{intel.similarity_score:.1%}")
 
             if intel.visual_match:
-                print_alert(f"CONFIRMED UNDERCUT: eBay is ${intel.price_difference:.2f} cheaper!")
+                print(Fore.WHITE + f"  Visual Verification:" + Fore.GREEN + Style.BRIGHT + " CONFIRMED (Same Product)")
+            else:
+                print(Fore.WHITE + f"  Visual Verification:" + Fore.YELLOW + " NOT CONFIRMED (May be different variant)")
+
+            print(Fore.WHITE + f"  eBay Listing:       " + Fore.BLUE + intel.competitor_url)
+            print(Fore.WHITE + f"  eBay Condition:     {intel.competitor_stock}")
+
+            if intel.visual_match:
+                print()
+                print(Fore.WHITE + Back.RED + Style.BRIGHT + f"  >>> CONFIRMED: eBay is ${intel.price_difference:.2f} CHEAPER! <<<  " + Style.RESET_ALL)
+    else:
+        print()
+        print(Fore.GREEN + Style.BRIGHT + "  No price undercuts detected. Your prices are competitive!")
 
 
 def main() -> None:
     """Main entry point."""
-    print("\n")
-    print("=" * 70)
-    print("   INTELLIGENT E-COMMERCE PRICE MONITOR")
-    print("   Powered by Google Gemini + eBay Search")
-    print("=" * 70)
-    print(f"\n  Started: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+    print_banner()
+
+    print()
+    print(Fore.WHITE + f"  Started: " + Fore.CYAN + Style.BRIGHT + datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
+    print(Fore.WHITE + f"  Similarity Threshold: " + Fore.CYAN + f"{SIMILARITY_THRESHOLD:.0%}")
+    print(Fore.WHITE + f"  API Rate Limit Delay: " + Fore.CYAN + f"{API_DELAY} seconds")
 
     # Check API key
     if not GOOGLE_API_KEY:
-        print("\n  ERROR: GOOGLE_API_KEY not set in .env file")
+        print_error("GOOGLE_API_KEY not set in .env file")
+        print_error("Please create a .env file with your Google Gemini API key")
         return
+
+    print_success("Google Gemini API key loaded")
 
     # Load target products from JSON
     json_path = os.path.join(DATA_DIR, "target_products.json")
 
     if os.path.exists(json_path):
-        print(f"\n  Loading targets from: {json_path}")
+        print()
+        print_info(f"Loading targets from: {json_path}")
         target_products = load_target_products_from_json(json_path)
     else:
-        print(f"\n  JSON not found at {json_path}")
-        print("  Using sample data for demo...")
+        print_warning(f"JSON not found at {json_path}")
+        print_warning("Using sample data for demonstration...")
 
         # Sample data for testing
         sample_data = [
@@ -334,12 +460,15 @@ def main() -> None:
         target_products = load_target_products_from_dict(sample_data)
 
     if not target_products:
-        print("\n  ERROR: No target products loaded.")
+        print_error("No target products loaded.")
         return
 
-    print(f"\n  Loaded {len(target_products)} target products:")
-    for p in target_products:
-        print(f"    - {p.title[:50]}... @ ${p.price:.2f}")
+    print()
+    print(Fore.GREEN + Style.BRIGHT + f"  Loaded {len(target_products)} target products:")
+    print()
+    for idx, p in enumerate(target_products, 1):
+        print(Fore.WHITE + f"    [{idx}] " + Fore.CYAN + p.title)
+        print(Fore.WHITE + f"        Price: " + Fore.GREEN + f"${p.price:.2f}" + Fore.WHITE + f" | Stock: {p.stock_status}")
 
     # Run pipeline
     intelligence = run_pipeline(
@@ -349,14 +478,17 @@ def main() -> None:
     )
 
     # Generate report
+    print_phase_header(3, "REPORT GENERATION")
     generate_report(intelligence)
 
     # Print summary
     print_summary(intelligence)
 
-    print("\n" + "=" * 70)
-    print(f"   Completed: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
-    print("=" * 70 + "\n")
+    print()
+    print(Fore.CYAN + Style.BRIGHT + "=" * 80)
+    print(Fore.WHITE + f"  Completed: " + Fore.GREEN + Style.BRIGHT + datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
+    print(Fore.CYAN + Style.BRIGHT + "=" * 80)
+    print()
 
 
 if __name__ == "__main__":
