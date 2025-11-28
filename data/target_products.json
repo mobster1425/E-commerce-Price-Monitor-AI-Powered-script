@@ -1,0 +1,20 @@
+[
+    {
+        "title": "Sony WH-1000XM5 Wireless Noise Canceling Headphones",
+        "price": 349.99,
+        "image_url": "https://m.media-amazon.com/images/I/61vJtKbAssL._AC_SL1500_.jpg",
+        "stock_status": "In Stock"
+    },
+    {
+        "title": "Apple AirPods Pro 2nd Generation with MagSafe Case",
+        "price": 249.00,
+        "image_url": "https://m.media-amazon.com/images/I/61SUj2aKoEL._AC_SL1500_.jpg",
+        "stock_status": "In Stock"
+    },
+    {
+        "title": "Bose QuietComfort Ultra Headphones",
+        "price": 429.00,
+        "image_url": "https://m.media-amazon.com/images/I/61z+9dMt9vL._SL1500_.jpg",
+        "stock_status": "In Stock"
+    }
+]
